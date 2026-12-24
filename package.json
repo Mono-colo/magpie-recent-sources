@@ -1,0 +1,17 @@
+{
+  "name": "magpie-recent-sources",
+  "version": "1.2.1",
+  "private": true,
+  "type": "module",
+  "main": "service.js",
+  "keywords": ["magpie-page"],
+  "description": "按请求来源分组显示近 24 小时的活跃会话、实时路由和最后活动时间。",
+  "magpie": {
+    "name": "最近来源",
+    "page": {
+      "title": "最近来源",
+      "file": "page/index.html",
+      "service": { "port": 34779, "option": "port" }
+    }
+  }
+}
