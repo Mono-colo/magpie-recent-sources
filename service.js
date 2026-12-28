@@ -11,7 +11,13 @@ import { localCodex, parentOf, sessionCatalog } from './sessions.js'
 import { nativeIcon } from './icons.js'
 
 const load = filename => readFileSync(new URL(filename, import.meta.url), 'utf8')
+const ranges = [5, 15, 30, 60, 120, 360, 720, 1440, 2880, 4320, 10080]
+const options = ranges.map(minutes => {
+  const [unit, label] = minutes < 60 ? [1, '分钟'] : minutes <= 1440 ? [60, '小时'] : [1440, '天']
+  return `<option value="${minutes}"${minutes === 1440 ? ' selected' : ''}>近 ${minutes / unit} ${label}</option>`
+})
 const page = load('view.html')
+  .replace('RANGE_OPTIONS', options.join(''))
   .replace('VIEW_STYLE', () => load('view.css'))
   .replace('FLIGHT_SCRIPT', () => load('flight.js'))
   .replace('ORDER_SCRIPT', () => load('order.js'))
@@ -103,8 +109,6 @@ function historySnapshot(instance) {
 }
 
 const sessionKeyPattern = /^[a-f0-9]{16}:(?:[a-f0-9]{16})?$/
-
-const ranges = [5, 15, 30, 60, 120, 360, 720, 1440, 2880, 4320, 10080]
 
 function readMinutes(path) {
   try {

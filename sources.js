@@ -280,6 +280,7 @@ export class SourceHistory {
   fileId = null
   checkpoint = null
   catalog = null
+  archived = null
   batches = new Set()
   batchById = new Map()
   tail = null
@@ -289,6 +290,7 @@ export class SourceHistory {
     let batch = this.batchById.get(id)
     if (!batch) {
       if (!this.tail || this.tail.ids.size >= 512) {
+        this.archived = null
         this.tail = { ids: new Set() }
         this.batches.add(this.tail)
       }
@@ -297,6 +299,7 @@ export class SourceHistory {
       this.batchById.set(id, batch)
     }
     batch.summary = null
+    if (batch !== this.tail) this.archived = null
     this.catalog = null
   }
 
@@ -329,19 +332,30 @@ export class SourceHistory {
 
   records(now = Date.now()) {
     if (this.catalog && now < this.catalog.expires) return this.catalog
-    const parents = new Map()
-    const sessions = new Map()
-    const sources = new Map()
-    const times = new Map()
-    const modelTimes = new Map()
-    let expires = Infinity
+    if (!this.archived || now >= this.archived.expires) {
+      const older = [this.logOnly, ...this.batches].filter(batch => batch !== this.tail)
+      this.archived = this.combine(older, now)
+    }
+    this.catalog = this.tail ? this.combine([this.tail], now, this.archived) : this.archived
+    return this.catalog
+  }
+
+  combine(batches, now, base) {
+    const parents = new Map(base?.parents)
+    const sessions = new Map(base?.sessions)
+    const sources = new Map(base?.sources)
+    const times = new Map(base?.times)
+    const modelTimes = new Map(base?.modelTimes)
+    let expires = base?.expires ?? Infinity
     function appendTimes(index, groups) {
       for (const [key, values] of groups) {
-        if (!index.has(key)) index.set(key, [])
-        index.get(key).push(values)
+        const previous = index.get(key)
+        if (!previous) index.set(key, [values])
+        else if (base) index.set(key, [...previous, values])
+        else previous.push(values)
       }
     }
-    for (const batch of [this.logOnly, ...this.batches]) {
+    for (const batch of batches) {
       if (!batch.summary || now >= batch.summary.expires) batch.summary = this.summarize(batch, now)
       const summary = batch.summary
       expires = Math.min(expires, summary.expires)
@@ -355,8 +369,7 @@ export class SourceHistory {
         if (this.tail === batch) this.tail = null
       }
     }
-    this.catalog = { parents, sessions, sources, times, modelTimes, expires }
-    return this.catalog
+    return { parents, sessions, sources, times, modelTimes, expires }
   }
 
   summarize(batch, now) {
@@ -473,6 +486,7 @@ export class SourceHistory {
       if (!this.logTimes.has(key)) this.logTimes.set(key, [])
       this.logTimes.get(key).push({ ended, model: modelKey(record.targets[0]) })
       this.logOnly.summary = null
+      this.archived = null
       this.catalog = null
     }
   }
@@ -531,6 +545,7 @@ export class SourceHistory {
       for (const batch of this.batches) batch.summary = null
     }
     this.logOnly.summary = null
+    this.archived = null
     this.sessions.clear()
     this.logTimes.clear()
     this.usage.clear()

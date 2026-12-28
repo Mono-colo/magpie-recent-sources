@@ -162,6 +162,19 @@ function connection(text, mode) {
   badge.dataset.mode = mode
 }
 
+function placeCard(list, card, index) {
+  if (drag?.list !== list && list.children[index] !== card) list.insertBefore(card, list.children[index] || null)
+}
+
+function pruneCards(cards, visible) {
+  for (const [key, card] of cards) {
+    if (visible.has(key)) continue
+    card.remove()
+    cards.delete(key)
+    if (cards === agentCards) hues.delete(key)
+  }
+}
+
 function cardFor(cards, key, type, parent = byId(type + 's')) {
   let card = cards.get(key)
   if (!card) {
@@ -309,11 +322,7 @@ function drawCards() {
   }
   for (const [key, card] of agentCards) card.classList.toggle('busy', busy.has(key))
   for (const [key, card] of sessionCards) card.classList.toggle('busy', flying.has(key))
-  for (const [key, card] of modelCards) {
-    if (targets.has(key)) continue
-    card.remove()
-    modelCards.delete(key)
-  }
+  pruneCards(modelCards, targets)
   const list = byId('models')
   modelStates = targets
   for (const [key, entry] of targets) drawTarget(cardFor(modelCards, key, 'model'), entry)
@@ -321,9 +330,7 @@ function drawCards() {
     if (!drag.card.isConnected) endDrag(false)
   } else {
     const ordered = applyOrder([...modelCards.values()], 'models', card => card.dataset.key)
-    ordered.forEach((card, index) => {
-      if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null)
-    })
+    ordered.forEach((card, index) => placeCard(list, card, index))
   }
   layout()
 }
@@ -367,18 +374,23 @@ function sourceInfo(row) {
   return { heading, computer, full: `${name} · ${detail}` }
 }
 
-async function changeVisibility(button, key, hide) {
+async function saveSettings(params, keys) {
   const url = new URL(stateUrl)
-  url.searchParams.set(key.includes(':') ? 'session' : 'source', key)
-  url.searchParams.set('hide', hide ? '1' : '0')
+  url.search = new URLSearchParams(params)
+  const response = await fetch(url, {
+    method: 'POST', body: JSON.stringify(keys), credentials: 'omit', signal: AbortSignal.timeout(5000)
+  })
+  if (response.status === 410) return location.reload()
+  if (!response.ok) throw new Error('Settings update failed')
+  mergeHistory(await response.json())
+}
+
+async function changeVisibility(button, key, hide) {
   button.disabled = true
   const error = byId('visibilityError')
   error.hidden = true
   try {
-    const response = await fetch(url, { method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(5000) })
-    if (response.status === 410) return location.reload()
-    if (!response.ok) throw new Error('Visibility update failed')
-    mergeHistory(await response.json())
+    await saveSettings({ [key.includes(':') ? 'session' : 'source']: key, hide: hide ? '1' : '0' })
     render(connected)
   } catch {
     error.textContent = '无法保存显示设置，请重试。'
@@ -412,7 +424,7 @@ function drawHidden(hidden, sources) {
 function drawSession(list, row, index) {
   const key = sessionKey(row)
   const card = cardFor(sessionCards, key, 'session', list)
-  if (drag?.list !== list && list.children[index] !== card) list.insertBefore(card, list.children[index] || null)
+  placeCard(list, card, index)
   const name = sessionName(row)
   const model = row.requested || row.targets[0]?.model || '正在路由'
   const status = row.active ? (row.active > 1 ? `请求中 · ${row.active}` : '请求中') : dateFormat.format(row.ended)
@@ -437,8 +449,7 @@ function drawGroup(group, index) {
   const row = group[0]
   const { heading, computer, full } = sourceInfo(row)
   const agent = cardFor(agentCards, row.id, 'agent')
-  const container = byId('agents')
-  if (drag?.list !== container && container.children[index] !== agent) container.insertBefore(agent, container.children[index] || null)
+  placeCard(byId('agents'), agent, index)
   agent.style.setProperty('--agent', sourceColor(row))
   setIcon(agent, agents.get(row.agent)?.[1] || row.agent)
   const head = agent.querySelector('.source-head')
@@ -523,18 +534,8 @@ function render(online, changes = []) {
   byId('empty').hidden = Boolean(rows.length)
   const period = byId('sessionRange').querySelector(`[value="${rangeMinutes}"]`).textContent
   byId('empty').textContent = hidden.length || hiddenSources.size ? `${period}的会话均已隐藏。` : online ? `${period}暂无活跃会话。` : '等待网关连接…'
-  const visibleKeys = new Set(rows.map(sessionKey))
-  for (const [key, card] of sessionCards) {
-    if (visibleKeys.has(key)) continue
-    card.remove()
-    sessionCards.delete(key)
-  }
-  for (const [key, card] of agentCards) {
-    if (groups.has(key)) continue
-    card.remove()
-    agentCards.delete(key)
-    hues.delete(key)
-  }
+  pruneCards(sessionCards, new Set(rows.map(sessionKey)))
+  pruneCards(agentCards, groups)
   byId('records').replaceChildren()
   const orderedGroups = [...groups.values()].sort(([left], [right]) =>
     firstBySource.get(right.id) - firstBySource.get(left.id) || left.id.localeCompare(right.id)
@@ -554,12 +555,7 @@ byId('sessionRange').addEventListener('change', async event => {
   select.disabled = true
   byId('rangeError').hidden = true
   try {
-    const url = new URL(stateUrl)
-    url.searchParams.set('minutes', select.value)
-    const response = await fetch(url, { method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(5000) })
-    if (response.status === 410) return location.reload()
-    if (!response.ok) throw new Error('Range update failed')
-    mergeHistory(await response.json())
+    await saveSettings({ minutes: select.value })
     render(connected)
   } catch {
     byId('rangeError').hidden = false

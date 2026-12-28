@@ -11,17 +11,7 @@
     <header>
       <h1>最近来源</h1>
       <select class="range" id="sessionRange" aria-label="会话显示时长" title="从最后一次请求结束时开始计时" disabled>
-        <option value="5">近 5 分钟</option>
-        <option value="15">近 15 分钟</option>
-        <option value="30">近 30 分钟</option>
-        <option value="60">近 1 小时</option>
-        <option value="120">近 2 小时</option>
-        <option value="360">近 6 小时</option>
-        <option value="720">近 12 小时</option>
-        <option value="1440" selected>近 24 小时</option>
-        <option value="2880">近 2 天</option>
-        <option value="4320">近 3 天</option>
-        <option value="10080">近 7 天</option>
+        RANGE_OPTIONS
       </select>
       <span id="rangeError" role="alert" hidden>保存失败，请重试</span>
       <span id="connection" role="status">正在连接</span>
@@ -78,12 +68,12 @@
   <template id="agent">
     <section class="agent rt-src">
       <div class="source-head">
-        <button type="button" class="grip" title="拖动调整请求源顺序，或按 ↑ ↓ 移动"></button>
+        <button class="grip" title="拖动调整请求源顺序，或按 ↑ ↓ 移动"></button>
         <span class="ic" aria-hidden="true"></span>
         <b></b>
         <small class="computer"></small>
         <span class="session-count"></span>
-        <button type="button" class="hide-source" title="隐藏整个请求源，直到下一次请求">×</button>
+        <button class="hide-source" title="隐藏整个请求源，直到下一次请求">×</button>
       </div>
       <ol class="sessions" tabindex="0"></ol>
       <i class="gate" aria-hidden="true"></i>
@@ -91,19 +81,19 @@
   </template>
   <template id="session">
     <li class="session">
-      <button type="button" class="grip" title="拖动调整会话顺序，或按 ↑ ↓ 移动"></button>
+      <button class="grip" title="拖动调整会话顺序，或按 ↑ ↓ 移动"></button>
       <b></b>
       <small><span class="m"></span><span class="ef"></span></small>
       <span class="ago"></span>
-      <button type="button" class="hide-session" title="隐藏到下一次请求">×</button>
+      <button class="hide-session" title="隐藏到下一次请求">×</button>
     </li>
   </template>
   <template id="hiddenSession">
-    <li><span></span><button type="button">恢复</button></li>
+    <li><span></span><button>恢复</button></li>
   </template>
   <template id="model">
-    <li class="node model">
-      <button type="button" class="grip" title="拖动调整模型顺序，或按 ↑ ↓ 移动"></button>
+    <li class="model">
+      <button class="grip" title="拖动调整模型顺序，或按 ↑ ↓ 移动"></button>
       <i class="dot" aria-hidden="true"></i>
       <b>
         <span class="ic" aria-hidden="true"></span>

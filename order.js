@@ -30,15 +30,8 @@ function saveOrder(list) {
   render(connected)
   orderWrites = orderWrites.then(async () => {
     if (pendingOrders.get(scope) !== keys) return
-    const url = new URL(stateUrl)
-    url.searchParams.set('order', scope)
     try {
-      const response = await fetch(url, {
-        method: 'POST', body: JSON.stringify(keys), credentials: 'omit', signal: AbortSignal.timeout(5000)
-      })
-      if (response.status === 410) return location.reload()
-      if (!response.ok) throw new Error('Order update failed')
-      mergeHistory(await response.json())
+      await saveSettings({ order: scope }, keys)
       byId('visibilityError').hidden = true
     } catch {
       const error = byId('visibilityError')
