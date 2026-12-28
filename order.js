@@ -18,7 +18,7 @@ function applyOrder(items, scope, keyOf) {
 }
 
 function saveOrder(list) {
-  const scope = list.id === 'agents' ? 'sources' : list.closest('.agent').dataset.key
+  const scope = list.id === 'agents' ? 'sources' : list.id || list.closest('.agent').dataset.key
   const visible = Array.from(list.children, card => card.dataset.key)
   const previous = savedKeys(scope)
   const known = new Set(previous)
@@ -52,7 +52,7 @@ function saveOrder(list) {
 }
 
 function scrollOnDrag(list, pointerY) {
-  const page = list.id === 'agents'
+  const page = !list.classList.contains('sessions')
   const viewport = list.getBoundingClientRect()
   const top = page ? 0 : Math.max(viewport.top, 0)
   const bottom = page ? innerHeight : Math.min(viewport.bottom, innerHeight)
@@ -123,7 +123,7 @@ function endDrag(commit) {
   const { card, list, next, pointerId, frame } = drag
   drag = null
   cancelAnimationFrame(frame)
-  if (byId('agents').hasPointerCapture(pointerId)) byId('agents').releasePointerCapture(pointerId)
+  if (board.hasPointerCapture(pointerId)) board.releasePointerCapture(pointerId)
   document.body.classList.remove('sorting')
   const top = card.getBoundingClientRect().top
   const returning = new Map()
@@ -147,14 +147,16 @@ function endDrag(commit) {
 }
 
 function enableOrdering() {
-  const container = byId('agents')
+  const container = board
   container.addEventListener('pointerdown', event => {
     const grip = event.target.closest('.grip')
-    if (!grip || grip.closest('.session:only-child') || drag || !event.isPrimary || event.button !== 0) return
+    if (!grip || drag || !event.isPrimary || event.button !== 0) return
+    const card = grip.closest('.session, .agent, .model')
+    if (card.matches(':only-child')) return
     event.preventDefault()
+    clearHover()
     grip.focus({ preventScroll: true })
-    const card = grip.closest('.session, .agent')
-    card.classList.remove('tick')
+    card.classList.remove('tick', 'hit')
     const offset = event.clientY - card.getBoundingClientRect().top
     stopSlide(card)
     card.style.translate = `0 ${event.clientY - offset - card.getBoundingClientRect().top}px`
@@ -185,9 +187,9 @@ function enableOrdering() {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') return endDrag(false)
     if (drag || !event.target.matches('.grip') || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
-    if (event.target.closest('.session:only-child')) return
+    const card = event.target.closest('.session, .agent, .model')
+    if (card.matches(':only-child')) return
     event.preventDefault()
-    const card = event.target.closest('.session, .agent')
     const down = event.key === 'ArrowDown'
     const neighbor = down ? card.nextElementSibling : card.previousElementSibling
     if (!neighbor) return

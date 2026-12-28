@@ -5,7 +5,9 @@ import { createServer } from 'node:http'
 import { isIPv4, isIPv6 } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { SourceHistory, normalizeAddress, routeForDisplay, codexSessions } from './sources.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { SourceHistory, normalizeAddress, routeForDisplay, codexSessions, isTitleRequest } from './sources.js'
+import { localCodex, parentOf, sessionCatalog } from './sessions.js'
 import { nativeIcon } from './icons.js'
 
 const load = filename => readFileSync(new URL(filename, import.meta.url), 'utf8')
@@ -51,7 +53,14 @@ async function gatewayTrace(folder, after, signal) {
   if (!Number.isSafeInteger(seq) || !Array.isArray(routes) || !Array.isArray(ids)) {
     throw new Error('Invalid gateway trace')
   }
-  return { pid, seq, ids: ids.map(String), routes: routes.map(routeForDisplay) }
+  const titles = new Set(routes.filter(isTitleRequest).map(route => String(route.id)))
+  return {
+    pid, seq,
+    gatewayUpdates: routes.map(route => ({ id: String(route.id), done: Boolean(route.done) })),
+    gatewayIds: ids.map(String),
+    ids: ids.map(String).filter(id => !titles.has(id)),
+    routes: routes.filter(route => !titles.has(String(route.id))).map(routeForDisplay)
+  }
 }
 
 function refreshSessions(instance) {
@@ -70,58 +79,40 @@ function refreshHistory(instance) {
   return instance.refreshing
 }
 
-function localCodex(source) {
-  return source.agent === 'codex' && !source.ip && !source.forwarded && source.sessionId
-}
-
-function displaySession(instance, source, aliases) {
-  if (!localCodex(source)) return source
-  const { titles, parents } = instance.codex
-  const main = parents.get(source.sessionId)
-  if (main) {
-    const identity = { ...main, sessionTitle: titles.get(main.sessionId) || '' }
-    if (aliases) aliases[`${source.id}:${source.sessionId}`] = identity
-    return { ...source, ...identity }
-  }
-  const sessionTitle = source.sessionTitle || titles.get(source.sessionId)
-  return sessionTitle ? { ...source, sessionTitle } : source
-}
-
 function historySnapshot(instance) {
-  const aliases = {}
-  const sessions = new Map()
+  const { recent, routeSources, latestStarts, aliases, modelCounts } = sessionCatalog(instance)
   const hidden = new Map(instance.hidden)
-  function resolve(source) {
-    const row = displaySession(instance, source, aliases)
-    const key = `${row.id}:${row.sessionId}`
-    if (row.lastStarted > hidden.get(key)) hidden.delete(key)
-    return row
+  for (const [key, hiddenAt] of hidden) {
+    if (latestStarts.get(key) > hiddenAt) hidden.delete(key)
   }
-  for (const record of instance.history.recent()) {
-    const row = resolve(record)
-    const key = `${row.id}:${row.sessionId}`
-    const latest = sessions.get(key)
-    if (!latest) sessions.set(key, row)
-    else {
-      sessions.set(key, { ...latest, firstStarted: Math.min(latest.firstStarted, row.firstStarted),
-        sessionTitle: latest.sessionTitle || row.sessionTitle })
-    }
-  }
-  for (const source of instance.history.traced.values()) resolve(source)
   if (hidden.size !== instance.hidden.size) {
     try { saveHidden(instance, hidden) } catch { console.warn('最近来源：无法保存自动恢复的会话') }
   }
+  instance.routeSources = routeSources
   return {
     history: instance.historyAvailable,
+    minutes: instance.minutes,
     revision: ++instance.revision,
     hidden: [...hidden.keys()],
     order: instance.order,
     aliases,
-    recent: [...sessions.values()]
+    routeSources,
+    modelCounts,
+    recent
   }
 }
 
 const sessionKeyPattern = /^[a-f0-9]{16}:(?:[a-f0-9]{16})?$/
+
+const ranges = [5, 15, 30, 60, 120, 360, 720, 1440, 2880, 4320, 10080]
+
+function readMinutes(path) {
+  try {
+    const minutes = JSON.parse(readFileSync(path, 'utf8'))
+    if (ranges.includes(minutes)) return minutes
+  } catch {}
+  return 1440
+}
 
 function readHidden(path) {
   try {
@@ -130,7 +121,8 @@ function readHidden(path) {
       const hiddenAt = statSync(path).mtimeMs
       return new Map(saved.filter(key => typeof key === 'string' && sessionKeyPattern.test(key)).map(key => [key, hiddenAt]))
     }
-    return new Map(Object.entries(saved).filter(([key, time]) => sessionKeyPattern.test(key) && Number.isFinite(time)))
+    return new Map(Object.entries(saved).filter(([key, time]) =>
+      (sessionKeyPattern.test(key) || sourceKeyPattern.test(key)) && Number.isFinite(time)))
   } catch (error) {
     if (error.code === 'ENOENT') return new Map()
     throw error
@@ -163,8 +155,17 @@ function savePreferences(path, data) {
 const sourceKeyPattern = /^[a-f0-9]{16}$/
 
 function validOrder(scope, keys) {
-  if (scope !== 'sources' && !sourceKeyPattern.test(scope)) return false
   if (!Array.isArray(keys) || keys.length !== new Set(keys).size) return false
+  if (scope === 'models') {
+    return keys.every(key => {
+      if (typeof key !== 'string') return false
+      try {
+        const pair = JSON.parse(key)
+        return Array.isArray(pair) && pair.length === 2 && pair.every(value => typeof value === 'string')
+      } catch { return false }
+    })
+  }
+  if (scope !== 'sources' && !sourceKeyPattern.test(scope)) return false
   return keys.every(key => typeof key === 'string' && (scope === 'sources'
     ? sourceKeyPattern.test(key)
     : sessionKeyPattern.test(key) && key.startsWith(`${scope}:`)))
@@ -194,6 +195,7 @@ async function updateOrder(request, instance, scope) {
 
 async function snapshot(instance, after, signal) {
   let trace
+  const previousParents = instance.codex.parents
   if (after === null) {
     const [result] = await Promise.allSettled([gatewayTrace(instance.folder, null, signal), refreshHistory(instance)])
     if (result.status === 'rejected') return { online: false, ...historySnapshot(instance) }
@@ -201,13 +203,27 @@ async function snapshot(instance, after, signal) {
     trace.online = true
   } else {
     trace = await gatewayTrace(instance.folder, after, signal)
-    if (trace.routes.some(route => localCodex(route.source) && !instance.history.traced.has(route.id)
-      && !instance.codex.parents.has(route.source.sessionId))) await refreshSessions(instance)
   }
+  const fresh = trace.routes.filter(({ id, source }) => !instance.history.traced.has(id) && localCodex(source)
+    && !parentOf(instance, source))
   const corrected = instance.history.associate(trace.routes, trace.ids)
-  for (const route of trace.routes) route.source = displaySession(instance, route.source)
-  const resumed = trace.routes.some(({ source, started }) => started > instance.hidden.get(`${source.id}:${source.sessionId}`))
-  if (after === null || corrected || resumed) Object.assign(trace, historySnapshot(instance))
+  if (after !== null && fresh.length) await refreshSessions(instance)
+  const unresolved = fresh.filter(({ source }) => source.childSession && !parentOf(instance, source))
+  if (instance.codex.enabled && unresolved.length) {
+    for (const wait of [80, 160]) {
+      await delay(wait, undefined, { signal })
+      await refreshSessions(instance)
+      if (unresolved.every(({ source }) => parentOf(instance, source))) break
+    }
+  }
+  const linked = trace.routes.some(({ source }) => localCodex(source) && instance.codex.parents.has(source.sessionId)
+    && previousParents.get(source.sessionId)?.sessionId !== instance.codex.parents.get(source.sessionId).sessionId)
+  if (after === null || corrected || linked || trace.routes.some(route => route.done)) {
+    Object.assign(trace, historySnapshot(instance))
+  }
+  for (const route of trace.routes) {
+    route.source = { ...route.source, ...instance.routeSources?.[route.id] }
+  }
   return trace
 }
 
@@ -255,10 +271,21 @@ async function serve(request, response, instance) {
       return
     }
     data = historySnapshot(instance)
+  } else if (request.method === 'POST' && url.searchParams.has('minutes')) {
+    const minutes = Number(url.searchParams.get('minutes'))
+    if (!ranges.includes(minutes)) {
+      response.writeHead(400).end()
+      return
+    }
+    savePreferences(instance.rangePath, minutes)
+    instance.minutes = minutes
+    data = historySnapshot(instance)
   } else if (request.method === 'POST') {
-    const key = url.searchParams.get('session')
+    const isSource = url.searchParams.has('source')
+    const key = url.searchParams.get(isSource ? 'source' : 'session')
+    const pattern = isSource ? sourceKeyPattern : sessionKeyPattern
     const hide = url.searchParams.get('hide')
-    if (!sessionKeyPattern.test(key) || !['0', '1'].includes(hide)) {
+    if (!pattern.test(key) || !['0', '1'].includes(hide)) {
       response.writeHead(400).end()
       return
     }
@@ -283,11 +310,14 @@ export default async function recentSources(input, options) {
   const folder = configDirectory(input)
   const hiddenPath = join(folder, 'recent-sources-hidden.json')
   const orderPath = join(folder, 'recent-sources-order.json')
+  const rangePath = join(folder, 'recent-sources-minutes.json')
   const instance = {
     address: `127.0.0.1:${port}`,
     folder,
     hiddenPath,
     orderPath,
+    rangePath,
+    minutes: readMinutes(rangePath),
     order: readOrder(orderPath),
     hidden: new Map(),
     secret: randomBytes(24).toString('hex'),

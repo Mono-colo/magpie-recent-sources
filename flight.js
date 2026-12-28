@@ -146,6 +146,8 @@ function layout() {
   for (const trip of trips.values()) {
     if (trip.phase === 'held' || trip.phase === 'waiting') position(trip, 1)
   }
+  if (lockedCard && !lockedCard.isConnected) lockHighlight(null)
+  else if (hoveredCard) highlightRoutes(hoveredCard.isConnected ? hoveredCard : null)
   schedule()
 }
 
@@ -198,11 +200,19 @@ function isReturning(phase) {
   return phase === 'back' || phase === 'retry' || phase === 'fromHub' || phase === 'enter'
 }
 
+function pickFlightSpeed() {
+  const speeds = [0.8, 0.9, 1, 1.1, 1.2]
+  const used = new Set(Array.from(trips.values(), trip => trip.speed))
+  const available = speeds.filter(speed => !used.has(speed))
+  if (!available.length) return 0.8 + Math.random() * 0.4
+  return available[Math.floor(Math.random() * available.length)]
+}
+
 function depart(trip, phase, duration) {
   const returning = isReturning(phase)
   trip.phase = phase
   trip.start = performance.now()
-  trip.duration = reducedMotion.matches ? 0 : duration
+  trip.duration = reducedMotion.matches ? 0 : duration / trip.speed
   trip.flip = undefined
   trip.dot.setAttribute('r', returning && !trip.failed && phase !== 'retry' ? 4 : 4.5)
   trip.dot.setAttribute('class', 'pkt')
@@ -215,6 +225,7 @@ function depart(trip, phase, duration) {
   }
   byId('flights').append(trip.dot)
   trip.bird ??= carrier(returning)
+  trip.bird.style.setProperty('--agent', trip.dot.style.getPropertyValue('--agent'))
 }
 
 function advance(trip) {
@@ -323,6 +334,7 @@ function stopFlights() {
   trips.clear()
   airborne.clear()
   byId('flights').replaceChildren()
+  byId('foreground').replaceChildren()
   byId('held').replaceChildren()
   for (const path of paths.values()) path.classList.remove('live')
   for (const node of board.querySelectorAll('.tick, .hit')) node.classList.remove('tick', 'hit')
@@ -335,7 +347,7 @@ function startTrip(route) {
   dot.setAttribute('visibility', 'hidden')
   dot.style.setProperty('--agent', sourceColor(source))
   const trip = { id, source: source.id, target: attempts[0]?.target || route.target,
-    index: attempts.length ? 0 : -1, route, dot }
+    index: attempts.length ? 0 : -1, route, dot, speed: pickFlightSpeed() }
   trips.set(id, trip)
   depart(trip, 'exit', 400)
   return trip

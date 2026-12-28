@@ -10,7 +10,20 @@
   <main>
     <header>
       <h1>最近来源</h1>
-      <span class="range">近 24 小时</span>
+      <select class="range" id="sessionRange" aria-label="会话显示时长" title="从最后一次请求结束时开始计时" disabled>
+        <option value="5">近 5 分钟</option>
+        <option value="15">近 15 分钟</option>
+        <option value="30">近 30 分钟</option>
+        <option value="60">近 1 小时</option>
+        <option value="120">近 2 小时</option>
+        <option value="360">近 6 小时</option>
+        <option value="720">近 12 小时</option>
+        <option value="1440" selected>近 24 小时</option>
+        <option value="2880">近 2 天</option>
+        <option value="4320">近 3 天</option>
+        <option value="10080">近 7 天</option>
+      </select>
+      <span id="rangeError" role="alert" hidden>保存失败，请重试</span>
       <span id="connection" role="status">正在连接</span>
     </header>
     <details id="hiddenSessions" hidden>
@@ -18,7 +31,7 @@
       <ul id="hiddenList"></ul>
     </details>
     <p id="visibilityError" role="alert" hidden></p>
-    <section id="map" aria-label="实时路由" hidden>
+    <section id="map" class="empty" aria-label="实时路由">
       <div class="rt-stage">
       <svg id="wires" aria-hidden="true"></svg>
       <div id="agents" class="rt-srcs" aria-label="按请求来源分组的会话"></div>
@@ -27,7 +40,7 @@
           <path fill="currentColor" fill-rule="evenodd" d="M1.5 5.5C.6 6.6 2 11 8.2 17.3Q3 12.3.7 9.6Q-.8 13 8.3 19.7Q4 16 .6 14.2Q.3 17 6 20.3Q9 22 10.5 25.8L13 23.7Q9 28 7.7 31L12 29.6L9 31.7Q12 31.6 15.5 34.8Q20 39 25.3 38.6Q35 38.6 38.5 26.8Q40 21 37.3 17.2Q35 13 39.6 12.2L43.4 11.3Q42 10 38 9.5Q31 3 26 11Q22 20 16 21Q12 20 9.7 14Q7 7 1.5 5.5ZM28.4 16.7C34 20 20 24.7 15 25Q20 17 28.4 16.7ZM30.4 20.2Q32 25 37.8 26Q35 39 23 37.8Q17 36.8 16.3 32.5Q16 32 22 29Q29 25 30.4 20.2Z"/>
         </svg>
         <b>magpie</b>
-        <small id="total"></small>
+        <small id="total" role="status">连接中</small>
       </div>
       <ol id="models" class="rt-accts" aria-label="模型和供应商"></ol>
       <svg id="sky" class="rt-sky" aria-hidden="true">
@@ -47,6 +60,7 @@
         </defs>
         <g id="held"></g>
         <g id="flights"></g>
+        <g id="foreground"></g>
       </svg>
       </div>
     </section>
@@ -69,6 +83,7 @@
         <b></b>
         <small class="computer"></small>
         <span class="session-count"></span>
+        <button type="button" class="hide-source" title="隐藏整个请求源，直到下一次请求">×</button>
       </div>
       <ol class="sessions" tabindex="0"></ol>
       <i class="gate" aria-hidden="true"></i>
@@ -88,6 +103,7 @@
   </template>
   <template id="model">
     <li class="node model">
+      <button type="button" class="grip" title="拖动调整模型顺序，或按 ↑ ↓ 移动"></button>
       <i class="dot" aria-hidden="true"></i>
       <b>
         <span class="ic" aria-hidden="true"></span>

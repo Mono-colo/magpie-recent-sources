@@ -37,7 +37,7 @@ body {
 main { max-width: 1280px; padding: clamp(16px, 3vw, 36px); margin: 0 auto; }
 header, #connection { display: flex; align-items: center; gap: 8px; }
 header { flex-wrap: wrap; }
-.range { color: var(--muted); font-size: 12px; }
+.range { color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 3px 5px; font-size: 12px; cursor: pointer; }
 #connection { margin-left: auto; }
 #hiddenSessions { margin-top: 12px; font-size: 12px; }
 #hiddenSessions summary { width: fit-content; color: var(--fg-2); cursor: pointer; }
@@ -60,11 +60,18 @@ h2 { font-size: 15px; margin-bottom: 10px; }
 }
 #connection[data-mode=ok]::before { background: var(--green); }
 #connection[data-mode=error] { color: var(--red); }
-#map, #empty {
+#map {
   border: 1px solid var(--line); border-radius: 14px; margin: 18px 0 30px;
   padding: 14px 16px 12px; background: var(--card);
 }
-#empty { text-align: center; padding-block: 64px; }
+#empty { text-align: center; margin-top: -16px; }
+#map.empty .rt-stage { grid-template-columns: 110px; justify-content: center; }
+#map.empty :is(#agents, #models, #wires, #sky) { display: none; }
+#total { font-variant-numeric: tabular-nums; white-space: normal; }
+#total::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 4px 2px 0; background: currentColor; border-radius: 50%; }
+#hub[data-state=idle] #total::before { background: var(--green); }
+#hub[data-state=busy] #total { color: var(--accent); }
+#hub[data-state=offline] #total { color: var(--red); }
 #map { container: route / inline-size; }
 .rt-stage {
   position: relative; display: grid; align-items: center; padding: 14px 2px; column-gap: clamp(30px, 5cqi, 56px);
@@ -73,9 +80,29 @@ h2 { font-size: 15px; margin-bottom: 10px; }
 #wires, #sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 #wires { z-index: 1; }
 #sky { z-index: 3; }
-.wire { fill: none; stroke: var(--line); stroke-width: 1.5; transition: opacity .3s; }
+.wire { fill: none; stroke: var(--line); stroke-width: 1.5; }
+@media (prefers-reduced-motion: no-preference) {
+  .wire { transition: opacity 160ms ease-out, stroke 160ms ease-out, stroke-width 160ms ease-out; }
+  .rt-flier, .pkt { transition: opacity 160ms ease-out, filter 160ms ease-out; }
+  .session, .model { transition: border-color 160ms ease-out, background-color 160ms ease-out, opacity 160ms ease-out; }
+}
 .wire.live { stroke: var(--agent, var(--muted)); stroke-dasharray: 3 5; stroke-dashoffset: var(--dash, 0); }
 .wire.via { stroke: none; }
+.highlighting .wire.linked { stroke: var(--agent); stroke-width: 2.5; }
+.historical .wire.linked { opacity: .65; stroke-width: 2; }
+.highlighting.historical .session.linked {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+  background-color: color-mix(in srgb, var(--accent) 3%, var(--card));
+}
+.session, .model { cursor: pointer; }
+:is(.session, .model).locked { box-shadow: inset 3px 0 var(--accent); }
+.highlighting .wire:not(.linked) { opacity: .35; }
+.highlighting :is(.rt-flier, .pkt):not(.linked) { opacity: .45; }
+.highlighting :is(.session, .model).linked {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+  background-color: color-mix(in srgb, var(--accent) 5%, var(--card));
+}
+.highlighting .rt-flier.linked { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--agent) 55%, transparent)); }
 .rt-sky .pkt { fill: var(--agent); filter: drop-shadow(0 0 3px var(--agent)); }
 .rt-sky .pkt.back { fill: var(--card); stroke: var(--agent); stroke-width: 2.25; }
 .rt-sky .pkt.back.err { fill: var(--agent); stroke: var(--red); }
@@ -137,11 +164,12 @@ h2 { font-size: 15px; margin-bottom: 10px; }
 .session.busy .ago { color: var(--fg); }
 .session.busy .ago::before { content: ''; display: inline-block; margin: 0 4px 1px 0; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
 .hide-session { grid-area: 1 / 2; justify-self: end; margin-right: -3px; color: var(--muted); font-size: 16px; line-height: 19px; width: 21px; padding: 0; }
-.hide-session:hover { background: var(--bg); color: var(--fg); }
+.hide-source { grid-area: 1 / 4 / 3; margin-right: -3px; color: var(--muted); font-size: 16px; line-height: 21px; width: 21px; padding: 0; }
+.hide-session:hover, .hide-source:hover { background: var(--bg); color: var(--fg); }
 .agent:not(:only-child) .source-head { padding-left: 26px; }
 .session { padding-left: 22px; }
 .agent:only-child .source-head .grip { display: none; }
-.session:only-child .grip { interactivity: inert; pointer-events: none; touch-action: auto; cursor: default; }
+:is(.session, .model):only-child .grip { interactivity: inert; pointer-events: none; touch-action: auto; cursor: default; }
 .grip {
   position: absolute; left: 1px; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
   width: 20px; height: 30px; padding: 0; color: var(--muted); cursor: ns-resize; touch-action: none; user-select: none;
@@ -156,15 +184,15 @@ h2 { font-size: 15px; margin-bottom: 10px; }
 @media (hover: none), (pointer: coarse) {
   .grip { opacity: .4; }
 }
-:where(.source-head, .session):hover > .grip { opacity: .4; }
-.grip:hover, .grip:focus-visible, .agent.dragging .source-head .grip, .session.dragging .grip {
+:where(.source-head, .session, .model):hover > .grip { opacity: .4; }
+.grip:hover, .grip:focus-visible, .agent.dragging .source-head .grip, :is(.session, .model).dragging .grip {
   opacity: .85; color: var(--fg);
 }
 body.sorting, body.sorting * { cursor: ns-resize; user-select: none; }
-.agent.dragging, .session.dragging {
+.agent.dragging, .session.dragging, .model.dragging {
   z-index: 2; border-color: var(--agent); box-shadow: 0 3px 12px #0002; opacity: .95;
 }
-.session.dragging { animation: none; }
+.session.dragging, .model.dragging { animation: none; }
 .gate {
   position: absolute; z-index: 2; right: -7px; top: calc(50% - 6.5px); width: 13px; height: 13px;
   background: var(--card); border: 2px solid var(--muted); border-radius: 50%;
@@ -179,7 +207,7 @@ body.sorting, body.sorting * { cursor: ns-resize; user-select: none; }
 }
 @container source (max-width: 190px) {
   .source-head .ic { width: 16px; height: 16px; }
-  .source-head b { grid-column: 2 / -1; }
+  .source-head b { grid-column: 2 / 4; }
   .session-count { grid-area: 2 / 3; }
   .sessions { padding-inline: 5px 23px; }
   .session { padding-inline: 5px; }
@@ -204,8 +232,8 @@ body.sorting, body.sorting * { cursor: ns-resize; user-select: none; }
 .rt-accts { container: destinations / inline-size; z-index: 2; list-style: none; margin: 0; padding: 0; align-content: start; gap: 7px; }
 .model {
   position: relative; display: grid; grid-template-columns: 10px minmax(0, max-content) minmax(min(14em, 40%), 1fr);
-  align-items: center; gap: 6px 10px; padding: 9px 12px; background: var(--card); border: 1px solid var(--line);
-  border-radius: 10px; font-size: 13px; transition: opacity .3s, border-color .3s;
+  align-items: center; gap: 6px 10px; padding: 9px 12px 9px 23px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; font-size: 13px;
 }
 .model b { display: flex; align-items: baseline; font-weight: 560; }
 .model .ic { align-self: center; margin-right: 7px; }
@@ -225,7 +253,7 @@ body.sorting, body.sorting * { cursor: ns-resize; user-select: none; }
 .model.on em, .model.on .pick { color: var(--fg); }
 .model.on .dot { border-color: var(--fg); background: var(--fg); }
 .model.failed { border-style: dashed; }
-.model.failed em { color: var(--red); }
+.model.failed .pick { color: var(--red); }
 .model.busy .dot::after {
   content: ''; position: absolute; inset: -1.5px; border-radius: 50%;
   background: color-mix(in srgb, var(--fg) 40%, transparent); animation: rtlive-dot 1.8s infinite;
