@@ -162,6 +162,8 @@ h2 { font-size: 15px; margin-bottom: 10px; }
 .session .ago { grid-area: 2 / 2; text-align: right; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .session.busy { border-color: var(--agent); }
 .session.busy .ago { color: var(--fg); }
+:lang(en).session .ago { max-width: 12ch; }
+:lang(en).pick { white-space: normal; overflow-wrap: anywhere; }
 .session.busy .ago::before { content: ''; display: inline-block; margin: 0 4px 1px 0; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
 .hide-session, .hide-source { margin-right: -3px; color: var(--muted); font-size: 16px; width: 21px; padding: 0; }
 .hide-session { grid-area: 1 / 2; justify-self: end; line-height: 19px; }
@@ -210,7 +212,7 @@ body.sorting, body.sorting * { cursor: ns-resize; user-select: none; }
   .source-head b { grid-column: 2 / 4; }
   .session-count { grid-area: 2 / 3; }
   .sessions { padding-inline: 5px 23px; }
-  .session { padding-inline: 5px; }
+  .session { padding-right: 5px; }
   .session .ef { display: none; }
 }
 .rt-node {
@@ -265,6 +267,12 @@ body.sorting, body.sorting * { cursor: ns-resize; user-select: none; }
 @container route (max-width: 620px) {
   .rt-stage { grid-template-columns: minmax(0, 1fr) clamp(68px, 26%, 124px); gap: 26px 28px; padding: 16px 0; }
   .rt-accts { grid-column: 1 / -1; padding-left: 22px; }
+}
+@container route (max-width: 340px) {
+  .rt-stage { column-gap: 18px; }
+  .source-head .computer { grid-column: 2 / 4; }
+  .session-count { grid-area: 3 / 2 / auto / 5; }
+  .session .ago { max-width: 100%; }
 }
 @container destinations (max-width: 560px) {
   .model { grid-template-columns: 10px minmax(0, 1fr); }

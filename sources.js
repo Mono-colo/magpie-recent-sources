@@ -11,7 +11,7 @@ const historyLimit = 7 * 24 * 60 * 60 * 1000
 function sessionIdentity(session) {
   const conversation = typeof session === 'string' ? session.trim() : ''
   const sessionId = conversation ? digest(conversation) : ''
-  const sessionLabel = conversation ? `会话 ${conversation.length > 16 ? conversation.slice(-8) : conversation}` : '未标识会话'
+  const sessionLabel = conversation.length > 16 ? conversation.slice(-8) : conversation
   return { sessionId, sessionLabel }
 }
 

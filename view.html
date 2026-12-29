@@ -1,38 +1,38 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="THEME">
+<html lang="en" data-theme="THEME">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>最近来源</title>
+  <title data-i18n="title">Magpie Flow</title>
   <style>VIEW_STYLE</style>
 </head>
 <body>
   <main>
     <header>
-      <h1>最近来源</h1>
-      <select class="range" id="sessionRange" aria-label="会话显示时长" title="从最后一次请求结束时开始计时" disabled>
+      <h1 data-i18n="title"></h1>
+      <select class="range" id="sessionRange" data-label="range" data-title="rangeHelp" disabled>
         RANGE_OPTIONS
       </select>
-      <span id="rangeError" role="alert" hidden>保存失败，请重试</span>
-      <span id="connection" role="status">正在连接</span>
+      <span id="rangeError" role="alert" data-i18n="rangeError" hidden></span>
+      <span id="connection" role="status" data-i18n="connecting"></span>
     </header>
     <details id="hiddenSessions" hidden>
       <summary></summary>
       <ul id="hiddenList"></ul>
     </details>
     <p id="visibilityError" role="alert" hidden></p>
-    <section id="map" class="empty" aria-label="实时路由">
+    <section id="map" class="empty" data-label="routingMap">
       <div class="rt-stage">
       <svg id="wires" aria-hidden="true"></svg>
-      <div id="agents" class="rt-srcs" aria-label="按请求来源分组的会话"></div>
+      <div id="agents" class="rt-srcs" data-label="groupedSessions"></div>
       <div id="hub" class="rt-node rt-hub">
         <svg id="logo" viewBox="0 0 44 44" aria-hidden="true">
           <path fill="currentColor" fill-rule="evenodd" d="M1.5 5.5C.6 6.6 2 11 8.2 17.3Q3 12.3.7 9.6Q-.8 13 8.3 19.7Q4 16 .6 14.2Q.3 17 6 20.3Q9 22 10.5 25.8L13 23.7Q9 28 7.7 31L12 29.6L9 31.7Q12 31.6 15.5 34.8Q20 39 25.3 38.6Q35 38.6 38.5 26.8Q40 21 37.3 17.2Q35 13 39.6 12.2L43.4 11.3Q42 10 38 9.5Q31 3 26 11Q22 20 16 21Q12 20 9.7 14Q7 7 1.5 5.5ZM28.4 16.7C34 20 20 24.7 15 25Q20 17 28.4 16.7ZM30.4 20.2Q32 25 37.8 26Q35 39 23 37.8Q17 36.8 16.3 32.5Q16 32 22 29Q29 25 30.4 20.2Z"/>
         </svg>
         <b>magpie</b>
-        <small id="total" role="status">连接中</small>
+        <small id="total" role="status" data-i18n="connecting"></small>
       </div>
-      <ol id="models" class="rt-accts" aria-label="模型和供应商"></ol>
+      <ol id="models" class="rt-accts" data-label="models"></ol>
       <svg id="sky" class="rt-sky" aria-hidden="true">
         <defs>
           <g id="flier" class="rt-lift"><g transform="scale(1.2) translate(-6.5 3.2)">
@@ -54,9 +54,9 @@
       </svg>
       </div>
     </section>
-    <p id="empty">正在读取请求记录…</p>
+    <p id="empty" data-i18n="loading"></p>
     <section id="activity" hidden>
-      <h2>最后活动</h2>
+      <h2 data-i18n="lastActivity"></h2>
       <div id="records"></div>
     </section>
   </main>
@@ -68,12 +68,12 @@
   <template id="agent">
     <section class="agent rt-src">
       <div class="source-head">
-        <button class="grip" title="拖动调整请求源顺序，或按 ↑ ↓ 移动"></button>
+        <button class="grip" data-title="dragSource"></button>
         <span class="ic" aria-hidden="true"></span>
         <b></b>
         <small class="computer"></small>
         <span class="session-count"></span>
-        <button class="hide-source" title="隐藏整个请求源，直到下一次请求">×</button>
+        <button class="hide-source" data-title="hideSourceHelp">×</button>
       </div>
       <ol class="sessions" tabindex="0"></ol>
       <i class="gate" aria-hidden="true"></i>
@@ -81,19 +81,19 @@
   </template>
   <template id="session">
     <li class="session">
-      <button class="grip" title="拖动调整会话顺序，或按 ↑ ↓ 移动"></button>
+      <button class="grip" data-title="dragSession"></button>
       <b></b>
       <small><span class="m"></span><span class="ef"></span></small>
       <span class="ago"></span>
-      <button class="hide-session" title="隐藏到下一次请求">×</button>
+      <button class="hide-session" data-title="hideSessionHelp">×</button>
     </li>
   </template>
   <template id="hiddenSession">
-    <li><span></span><button>恢复</button></li>
+    <li><span></span><button data-i18n="restore"></button></li>
   </template>
   <template id="model">
     <li class="model">
-      <button class="grip" title="拖动调整模型顺序，或按 ↑ ↓ 移动"></button>
+      <button class="grip" data-title="dragModel"></button>
       <i class="dot" aria-hidden="true"></i>
       <b>
         <span class="ic" aria-hidden="true"></span>
@@ -112,6 +112,7 @@
     <div class="record"><strong></strong><span class="ago"></span><time></time></div>
   </template>
   <script nonce="NONCE" data-access="ACCESS">
+    LANGUAGE_SCRIPT
     FLIGHT_SCRIPT
     ORDER_SCRIPT
     VIEW_SCRIPT

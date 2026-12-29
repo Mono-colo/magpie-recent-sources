@@ -12,12 +12,9 @@ import { nativeIcon } from './icons.js'
 
 const load = filename => readFileSync(new URL(filename, import.meta.url), 'utf8')
 const ranges = [5, 15, 30, 60, 120, 360, 720, 1440, 2880, 4320, 10080]
-const options = ranges.map(minutes => {
-  const [unit, label] = minutes < 60 ? [1, '分钟'] : minutes <= 1440 ? [60, '小时'] : [1440, '天']
-  return `<option value="${minutes}"${minutes === 1440 ? ' selected' : ''}>近 ${minutes / unit} ${label}</option>`
-})
 const page = load('view.html')
-  .replace('RANGE_OPTIONS', options.join(''))
+  .replace('RANGE_OPTIONS', ranges.map(minutes => `<option value="${minutes}"${minutes === 1440 ? ' selected' : ''}></option>`).join(''))
+  .replace('LANGUAGE_SCRIPT', () => load('page/i18n.js'))
   .replace('VIEW_STYLE', () => load('view.css'))
   .replace('FLIGHT_SCRIPT', () => load('flight.js'))
   .replace('ORDER_SCRIPT', () => load('order.js'))
@@ -92,7 +89,7 @@ function historySnapshot(instance) {
     if (latestStarts.get(key) > hiddenAt) hidden.delete(key)
   }
   if (hidden.size !== instance.hidden.size) {
-    try { saveHidden(instance, hidden) } catch { console.warn('最近来源：无法保存自动恢复的会话') }
+    try { saveHidden(instance, hidden) } catch { console.warn('Magpie Flow: Could not save restored sessions') }
   }
   instance.routeSources = routeSources
   return {
@@ -180,7 +177,7 @@ function readOrder(path) {
     const data = JSON.parse(readFileSync(path, 'utf8'))
     return Object.fromEntries(Object.entries(data).filter(([scope, keys]) => validOrder(scope, keys)))
   } catch (error) {
-    if (error.code !== 'ENOENT') console.warn('最近来源：无法读取卡片顺序')
+    if (error.code !== 'ENOENT') console.warn('Magpie Flow: Could not read card order')
     return {}
   }
 }
@@ -330,7 +327,7 @@ export default async function recentSources(input, options) {
     historyAvailable: false,
     revision: 0
   }
-  try { instance.hidden = readHidden(hiddenPath) } catch { console.warn('最近来源：无法读取已隐藏会话') }
+  try { instance.hidden = readHidden(hiddenPath) } catch { console.warn('Magpie Flow: Could not read hidden sessions') }
   const server = createServer((request, response) => {
     serve(request, response, instance).catch(() => {
       if (!response.destroyed) response.writeHead(503).end()

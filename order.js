@@ -35,7 +35,8 @@ function saveOrder(list) {
       byId('visibilityError').hidden = true
     } catch {
       const error = byId('visibilityError')
-      error.textContent = '无法保存卡片顺序，请重试。'
+      error.dataset.i18n = 'orderError'
+      error.textContent = labels.orderError
       error.hidden = false
     } finally {
       if (pendingOrders.get(scope) === keys) pendingOrders.delete(scope)

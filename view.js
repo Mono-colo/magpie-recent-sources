@@ -11,8 +11,7 @@ const agents = new Map([
   ['t3code', ['T3 Code', 't3code']], ['pi', ['Pi', 'pi']], ['goose', ['Goose', 'goose']],
   ['zed', ['Zed', 'zed']], ['aside', ['Aside', 'aside']], ['crush', ['Crush', 'crush']],
   ['mimocode', ['MiMo Code', 'mimocode']], ['deveco', ['DevEco', 'deveco-color']],
-  ['dsh', ['DeepSeek Harness', 'deepseek-color']], ['magpie', ['magpie', 'magpie']],
-  ['other', ['你的 Agent', 'generic']]
+  ['dsh', ['DeepSeek Harness', 'deepseek-color']], ['magpie', ['magpie', 'magpie']]
 ])
 const providers = new Map([
   ['openai', ['OpenAI', 'openai']], ['anthropic', ['Anthropic', 'anthropic']],
@@ -23,7 +22,7 @@ const providers = new Map([
 const icons = new Map()
 const agentName = id => agents.get(id)?.[0] || id
 const sessionKey = source => `${source.id}:${source.sessionId || ''}`
-const sessionName = row => row.sessionTitle || [row.folder, row.sessionLabel || '未标识会话'].filter(Boolean).join(' · ')
+const sessionName = row => row.sessionTitle || [row.folder, labels.session(row.sessionLabel)].filter(Boolean).join(' · ')
 let rangeMinutes = 1440
 let savingRange = false
 const agentCards = new Map()
@@ -115,9 +114,7 @@ function updateHover(event) {
     highlightRoutes(card?.isConnected ? card : null)
   }, card ? (hoveredCard ? 40 : 80) : 150)
 }
-const dateFormat = new Intl.DateTimeFormat('zh-CN', {
-  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
-})
+let labels
 let rows = []
 let previous = ''
 let visible = true
@@ -140,19 +137,28 @@ const routes = new Map()
 const activeRequests = new Set()
 let scrollTimer = 0
 
-function elapsed(timestamp) {
-  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
-  if (seconds < 5) return '刚刚'
-  if (seconds < 60) return `${seconds} 秒前`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟前`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} 小时前`
-  return `${Math.floor(seconds / 86400)} 天前`
+function applyLanguage(language) {
+  if (labels?.locale === flowLocale(language)) return
+  labels = flowMessages(language)
+  document.documentElement.lang = labels.locale
+  agents.set('other', [labels.agent, 'generic'])
+  const templates = Array.from(document.querySelectorAll('template'), template => template.content)
+  for (const root of [document, ...templates]) {
+    for (const node of root.querySelectorAll('[data-i18n]')) node.textContent = labels[node.dataset.i18n]
+    for (const node of root.querySelectorAll('[data-title]')) node.title = labels[node.dataset.title]
+    for (const node of root.querySelectorAll('[data-label]')) node.setAttribute('aria-label', labels[node.dataset.label])
+  }
+  for (const option of byId('sessionRange').options) option.textContent = labels.period(Number(option.value))
+  if (previous) {
+    previous = ''
+    render(connected)
+  }
 }
 
 function updateTimes() {
   for (const [key, entry] of modelStates) updateModelStatus(modelCards.get(key), entry)
   for (const clock of document.querySelectorAll('.ago[data-ended]')) {
-    clock.textContent = elapsed(Number(clock.dataset.ended))
+    clock.textContent = labels.elapsed(Number(clock.dataset.ended))
   }
 }
 
@@ -220,24 +226,24 @@ function setIcon(card, name = 'generic') {
 }
 
 function targetStatus(target) {
-  if (target.free) return '免费 · 不花额度'
-  if (Number.isFinite(target.balance)) return `剩余 ${target.balance}${target.unit || ''}`
-  if (Number.isFinite(target.used)) return `已用 ${Math.round(target.used)}%`
-  if (target.kind === 'account') return '剩余额度未知'
-  if (target.kind === 'key') return 'API 密钥'
+  if (target.free) return labels.free
+  if (Number.isFinite(target.balance)) return labels.remaining(labels.number(target.balance) + (target.unit || ''))
+  if (Number.isFinite(target.used)) return labels.used(labels.number(Math.round(target.used)))
+  if (target.kind === 'account') return labels.quotaUnknown
+  if (target.kind === 'key') return labels.apiKey
   return ''
 }
 
 function modelStatus({ active, request, failed, retry }) {
   const { metrics = {}, started, ended, speed } = request
-  const rate = speed ? ' · ' + speed + ' t/s' : ''
-  if (active > 1) return '处理中 · ' + active + ' 个请求'
-  if (retry) return '正在重试 · 第 ' + retry + ' 次'
-  if (failed) return metrics.status >= 400 ? '请求失败 · ' + metrics.status : '请求失败'
-  if (!active) return (ended ? elapsed(ended) : '已完成') + rate
+  const rate = speed ? labels.number(speed) + ' t/s' : ''
+  if (active > 1) return labels.processingMany(active)
+  if (retry) return labels.retry(retry)
+  if (failed) return metrics.status >= 400 ? labels.failed + ' · ' + metrics.status : labels.failed
+  if (!active) return [ended ? labels.elapsed(ended) : labels.completed, rate].filter(Boolean).join(' · ')
   const seconds = (Math.max(0, Date.now() - started) / 1000).toFixed(1) + 's'
-  if (metrics.ttft || metrics.firstText || metrics.output) return '生成中 · ' + (speed ? speed + ' t/s' : seconds)
-  return (request.attempts.length ? '处理中 · ' : '等待响应 · ') + seconds
+  if (metrics.ttft || metrics.firstText || metrics.output) return labels.streaming + ' · ' + (rate || seconds)
+  return (request.attempts.length ? labels.processing : labels.waiting) + ' · ' + seconds
 }
 
 function updateModelStatus(card, entry) {
@@ -249,10 +255,10 @@ function updateModelStatus(card, entry) {
 function drawTarget(card, entry) {
   const { target, source, failed, active, busy, request } = entry
   const [name, icon] = providers.get(target.provider) || []
-  const provider = target.name || name || target.provider || '正在路由'
+  const provider = target.name || name || target.provider || labels.routing
   const model = target.fixed ? `${target.model}:${target.fixed}` : target.model
   const answered = !active && !failed && Boolean(target.provider)
-  card.querySelector('.grip').setAttribute('aria-label', ['移动模型', provider, model].filter(Boolean).join(' '))
+  card.querySelector('.grip').setAttribute('aria-label', [labels.moveModel, provider, model].filter(Boolean).join(' '))
   card.classList.toggle('busy', Boolean(busy))
   card.classList.toggle('on', Boolean(busy || answered))
   card.classList.toggle('failed', Boolean(failed && !entry.retry && active < 2))
@@ -261,8 +267,8 @@ function drawTarget(card, entry) {
   card.querySelector('.who').textContent = provider
   card.querySelector('.plan').textContent = target.plan || ''
   card.querySelector('.mdl').textContent = model
-  card.querySelector('.fast').textContent = target.fast ? (target.ultra ? '极速' : '快速') : ''
-  card.querySelector('.fallback').textContent = target.fallback ? '备用' : ''
+  card.querySelector('.fast').textContent = target.fast ? (target.ultra ? labels.ultra : labels.fast) : ''
+  card.querySelector('.fallback').textContent = target.fallback ? labels.fallback : ''
   const status = card.querySelector('em')
   status.textContent = targetStatus(target)
   status.hidden = !status.textContent
@@ -271,16 +277,15 @@ function drawTarget(card, entry) {
   if (!bar.hidden) bar.firstElementChild.style.width = `${Math.max(0, Math.min(100, target.used))}%`
   updateModelStatus(card, entry)
   const details = [[provider, model, status.textContent].filter(Boolean).join(' · ')]
-  const period = byId('sessionRange').selectedOptions[0].textContent
   const count = (modelCounts[card.dataset.key] || 0) + (entry.pending || 0)
-  details.push(period + '累计 ' + count + ' 次请求')
-  if (active > 1) details.push('以下为最新请求')
+  details.push(labels.total(rangeMinutes, count))
+  if (active > 1) details.push(labels.latest)
   const { firstText, ttft, duration, input, output } = request.metrics || {}
-  if (ttft) details.push('首个 Token · ' + ttft + ' ms')
-  if (firstText) details.push('首字延迟 · ' + firstText + ' ms')
-  if (!active && duration != null) details.push('总耗时 · ' + duration + ' ms')
-  if (input != null) details.push('输入 · ' + input + ' Token')
-  if (output != null) details.push('输出 · ' + output + ' Token')
+  if (ttft) details.push(labels.firstToken + ' · ' + labels.number(ttft) + ' ms')
+  if (firstText) details.push(labels.firstText + ' · ' + labels.number(firstText) + ' ms')
+  if (!active && duration != null) details.push(labels.duration + ' · ' + labels.number(duration) + ' ms')
+  if (input != null) details.push(labels.input + ' · ' + labels.tokens(input))
+  if (output != null) details.push(labels.output + ' · ' + labels.tokens(output))
   card.title = details.join('\n')
 }
 
@@ -369,8 +374,8 @@ function sourceInfo(row) {
   const name = [row.host && agentName(row.host), agentName(row.agent)].filter(Boolean).join(' · ')
   let heading = name
   if (row.label && row.label !== name) heading = agents.has(row.agent) || row.host ? `${name} · ${row.label}` : row.label
-  const computer = (row.forwarded ? row.ip : row.computer || row.ip) || '本机'
-  const detail = [row.ip || '本机', row.forwarded && '代理转发', row.computer, row.label].filter(Boolean).join(' · ')
+  const computer = (row.forwarded ? row.ip : row.computer || row.ip) || labels.local
+  const detail = [row.ip || labels.local, row.forwarded && labels.forwarded, row.computer, row.label].filter(Boolean).join(' · ')
   return { heading, computer, full: `${name} · ${detail}` }
 }
 
@@ -393,7 +398,8 @@ async function changeVisibility(button, key, hide) {
     await saveSettings({ [key.includes(':') ? 'session' : 'source']: key, hide: hide ? '1' : '0' })
     render(connected)
   } catch {
-    error.textContent = '无法保存显示设置，请重试。'
+    error.dataset.i18n = 'visibilityError'
+    error.textContent = labels.visibilityError
     error.hidden = false
   } finally {
     button.disabled = false
@@ -404,18 +410,17 @@ function drawHidden(hidden, sources) {
   const panel = byId('hiddenSessions')
   panel.hidden = !hidden.length && !sources.size
   if (panel.hidden) panel.open = false
-  const counts = [sources.size && `${sources.size} 个请求源`, hidden.length && `${hidden.length} 个会话`]
-  panel.querySelector('summary').textContent = `已隐藏 ${counts.filter(Boolean).join('、')}`
+  panel.querySelector('summary').textContent = labels.hidden(sources.size, hidden.length)
   const list = byId('hiddenList')
   list.replaceChildren()
   for (const row of [...sources.values(), ...hidden]) {
     const wholeSource = sources.has(row.id)
     const item = byId('hiddenSession').content.firstElementChild.cloneNode(true)
     const info = sourceInfo(row)
-    const text = [info.heading, info.computer, wholeSource ? '整个请求源' : sessionName(row)].join(' · ')
+    const text = [info.heading, info.computer, wholeSource ? labels.wholeSource : sessionName(row)].join(' · ')
     item.querySelector('span').textContent = text
     const restore = item.querySelector('button')
-    restore.setAttribute('aria-label', `恢复 ${text}`)
+    restore.setAttribute('aria-label', labels.restore + ' ' + text)
     restore.onclick = () => changeVisibility(restore, wholeSource ? row.id : sessionKey(row), false)
     list.append(item)
   }
@@ -426,22 +431,21 @@ function drawSession(list, row, index) {
   const card = cardFor(sessionCards, key, 'session', list)
   placeCard(list, card, index)
   const name = sessionName(row)
-  const model = row.requested || row.targets[0]?.model || '正在路由'
-  const status = row.active ? (row.active > 1 ? `请求中 · ${row.active}` : '请求中') : dateFormat.format(row.ended)
-  const period = byId('sessionRange').selectedOptions[0].textContent
-  const total = `${period}累计 ${row.requestCount} 次请求`
+  const model = row.requested || row.targets[0]?.model || labels.routing
+  const status = row.active ? (row.active > 1 ? labels.active + ' · ' + labels.number(row.active) : labels.active) : labels.date(row.ended)
+  const total = labels.total(rangeMinutes, row.requestCount)
   card.querySelector('b').textContent = name
   card.querySelector('.m').textContent = model
   card.querySelector('.ef').textContent = row.effort || ''
-  card.title = [name, row.sessionTitle && row.sessionLabel, model, row.effort, status, total].filter(Boolean).join('\n')
+  card.title = [name, row.sessionTitle && labels.session(row.sessionLabel), model, row.effort, status, total].filter(Boolean).join('\n')
   const ago = card.querySelector('.ago')
   if (row.active) {
     delete ago.dataset.ended
     ago.textContent = status
   } else ago.dataset.ended = row.ended
-  card.querySelector('.grip').setAttribute('aria-label', `移动会话 ${name}`)
+  card.querySelector('.grip').setAttribute('aria-label', labels.moveSession + ' ' + name)
   const hide = card.querySelector('.hide-session')
-  hide.setAttribute('aria-label', `隐藏 ${name}`)
+  hide.setAttribute('aria-label', labels.hide + ' ' + name)
   hide.onclick = () => changeVisibility(hide, key, true)
 }
 
@@ -453,17 +457,17 @@ function drawGroup(group, index) {
   agent.style.setProperty('--agent', sourceColor(row))
   setIcon(agent, agents.get(row.agent)?.[1] || row.agent)
   const head = agent.querySelector('.source-head')
-  head.querySelector('.grip').setAttribute('aria-label', `移动请求源 ${heading} · ${computer}`)
+  head.querySelector('.grip').setAttribute('aria-label', `${labels.moveSource} ${heading} · ${computer}`)
   head.querySelector('b').textContent = heading
   head.querySelector('.computer').textContent = computer
-  head.querySelector('.session-count').textContent = `${group.length} 个会话`
+  head.querySelector('.session-count').textContent = labels.sessions(group.length)
   const hideSource = head.querySelector('.hide-source')
-  hideSource.setAttribute('aria-label', `隐藏整个请求源 ${heading} · ${computer}`)
+  hideSource.setAttribute('aria-label', `${labels.hideSource} ${heading} · ${computer}`)
   hideSource.onclick = () => changeVisibility(hideSource, row.id, true)
   head.title = full
   agent.setAttribute('aria-label', `${heading} · ${computer}`)
   const list = agent.querySelector('.sessions')
-  list.setAttribute('aria-label', `${heading} 的会话`)
+  list.setAttribute('aria-label', labels.sessionsFor(heading))
   const ordered = [...group].sort((left, right) =>
     right.firstStarted - left.firstStarted || sessionKey(left).localeCompare(sessionKey(right))
   )
@@ -476,13 +480,13 @@ function drawGroup(group, index) {
   const ago = record.querySelector('.ago')
   const time = record.querySelector('time')
   if (row.active) {
-    ago.textContent = '请求中'
+    ago.textContent = labels.active
     const models = group.filter(session => session.active).flatMap(session => session.targets.map(target => target.model))
-    time.textContent = [...new Set(models)].filter(Boolean).join(' · ') || '正在路由'
+    time.textContent = [...new Set(models)].filter(Boolean).join(' · ') || labels.routing
   } else {
     ago.dataset.ended = row.ended
     time.dateTime = new Date(row.ended).toISOString()
-    time.textContent = dateFormat.format(row.ended)
+    time.textContent = labels.date(row.ended)
   }
   byId('records').append(record)
 }
@@ -491,11 +495,11 @@ function render(online, changes = []) {
   connected = online
   const count = activeRequests.size
   hub.dataset.state = online ? (count ? 'busy' : 'idle') : 'offline'
-  const status = online ? (count ? `处理中 · ${count}` : '空闲') : '重连中'
+  const status = online ? (count ? labels.processing + ' · ' + labels.number(count) : labels.idle) : labels.reconnecting
   if (byId('total').textContent !== status) byId('total').textContent = status
-  if (!online) connection('网关离线，正在重连', 'error')
-  else if (!historyAvailable) connection('历史记录暂时不可用', 'error')
-  else connection('实时更新', 'ok')
+  if (!online) connection(labels.offline, 'error')
+  else if (!historyAvailable) connection(labels.historyUnavailable, 'error')
+  else connection(labels.live, 'ok')
   const sessions = sessionRows()
   const signature = JSON.stringify([online, rangeMinutes, sessions, changes, modelCounts, [...hiddenSessions], cardOrder, [...pendingOrders]])
   if (signature === previous) {
@@ -532,8 +536,9 @@ function render(online, changes = []) {
   }
   byId('activity').hidden = !rows.length
   byId('empty').hidden = Boolean(rows.length)
-  const period = byId('sessionRange').querySelector(`[value="${rangeMinutes}"]`).textContent
-  byId('empty').textContent = hidden.length || hiddenSources.size ? `${period}的会话均已隐藏。` : online ? `${period}暂无活跃会话。` : '等待网关连接…'
+  byId('empty').textContent = hidden.length || hiddenSources.size
+    ? labels.allHidden(rangeMinutes)
+    : online ? labels.noActivity(rangeMinutes) : labels.waitingGateway
   pruneCards(sessionCards, new Set(rows.map(sessionKey)))
   pruneCards(agentCards, groups)
   byId('records').replaceChildren()
@@ -716,12 +721,14 @@ function applyTheme(tokens) {
   }
 }
 
+applyLanguage(new URL(location.href).searchParams.get('lang'))
 applyTheme(Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
 window.addEventListener('message', event => {
   if (event.source !== parent || event.data?.magpie !== 1) return
   if (event.data.event === 'theme') {
     document.documentElement.dataset.theme = event.data.data.dark ? 'dark' : 'light'
     applyTheme(event.data.data.tokens)
+    if (event.data.data.lang) applyLanguage(event.data.data.lang)
     layout()
   }
   if (event.data.event === 'visibility' && visible !== event.data.data.visible) {
