@@ -82,7 +82,8 @@ h2 { font-size: 15px; margin-bottom: 10px; }
 .wire { fill: none; stroke: var(--line); stroke-width: 1.5; }
 @media (prefers-reduced-motion: no-preference) {
   .wire { transition: opacity 160ms ease-out, stroke 160ms ease-out, stroke-width 160ms ease-out; }
-  .rt-flier, .pkt { transition: opacity 160ms ease-out, filter 160ms ease-out; }
+  .rt-flier, .pkt { transition: opacity 160ms ease-out; }
+  .bird-glow { transition: fill-opacity 160ms ease-out; }
   .session, .model { transition: border-color 160ms ease-out, background-color 160ms ease-out, opacity 160ms ease-out; }
 }
 .wire.live { stroke: var(--agent, var(--muted)); stroke-dasharray: 3 5; stroke-dashoffset: var(--dash, 0); }
@@ -101,11 +102,14 @@ h2 { font-size: 15px; margin-bottom: 10px; }
   border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
   background-color: color-mix(in srgb, var(--accent) 5%, var(--card));
 }
-.highlighting .rt-flier.linked { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--agent) 55%, transparent)); }
+.bird-glow { fill: var(--agent); fill-opacity: 0; filter: blur(5px); }
+.highlighting .rt-flier.linked .bird-glow { fill-opacity: .38; }
 .pkt { fill: var(--agent); filter: drop-shadow(0 0 3px var(--agent)); }
 .pkt.back { fill: var(--card); stroke: var(--agent); stroke-width: 2.25; }
 .pkt.back.err { fill: var(--agent); stroke: var(--red); }
 .rt-flier { color: var(--fg); }
+.perch-logo, .perched .rt-lift > g { display: none; }
+.perched .perch-logo { display: inline; }
 .body, .tail, .wing path:first-child, .wing.far { fill: currentColor; }
 .wing.far { opacity: .45; animation-delay: -.03s; }
 .belly { fill: var(--card); }
@@ -230,7 +234,8 @@ body.sorting, body.sorting * { cursor: ns-resize; user-select: none; }
 .rt-src .ef:empty, .model .plan:empty, .model .fb:empty, .model .mdl:empty, .pick:empty { display: none; }
 .rt-src .ef::before { content: '·'; margin-right: 4px; }
 .rt-hub { border-color: var(--fg); box-shadow: 0 0 0 4px var(--card-2); }
-.rt-accts { container: destinations / inline-size; z-index: 2; list-style: none; margin: 0; padding: 0; align-content: start; gap: 7px; }
+.rt-accts { container: destinations / inline-size; z-index: 2; list-style: none; margin: 0; padding: 14px 0 0; align-content: start; gap: 27px; }
+#animationMode { min-width: 8em; }
 .model {
   position: relative; display: grid; grid-template-columns: 10px minmax(0, max-content) minmax(min(14em, 40%), 1fr);
   align-items: center; gap: 6px 10px; padding: 9px 12px 9px 23px; background: var(--card); border: 1px solid var(--line);

@@ -9,6 +9,41 @@ const shown = () => visible && !document.hidden && !board.hidden
 let frame = 0
 let slowTimer = 0
 let hubArc
+let perchEnabled = false
+
+function setPerching(enabled) {
+  if (enabled === perchEnabled) return
+  perchEnabled = enabled
+  const start = performance.now()
+  const seen = new Set()
+  for (const trip of trips.values()) {
+    const key = targetKey(trip.target)
+    const from = trip.ballOffset ?? 0
+    const to = enabled && seen.has(key) ? Math.random() * 32 - 16 : 0
+    seen.add(key)
+    trip.offsetTween = !reducedMotion.matches && from !== to ? { start, from, to } : null
+    if (!trip.offsetTween) trip.ballOffset = to
+    if (!['held', 'landing'].includes(trip.phase)) continue
+    if (enabled) {
+      trip.bird = carrier()
+      trip.bird.style.setProperty('--agent', trip.dot.style.getPropertyValue('--agent'))
+      trip.bird.classList.add('perched')
+      if (!reducedMotion.matches) {
+        trip.bird.animate([{ opacity: 0 }, {}], { duration: 160, easing: 'ease-out' })
+      }
+    } else {
+      airborne.delete(trip.bird)
+      trip.bird?.remove()
+      trip.bird = null
+      trip.phase = 'held'
+      trip.landingRatio = undefined
+    }
+  }
+  if (shown() && trips.size) {
+    layout()
+    schedule()
+  }
+}
 
 function sourceColor(source) {
   if (hues.has(source.id)) return hues.get(source.id)
@@ -40,8 +75,8 @@ function liftOff(bird, immediate = false) {
   setTimeout(() => bird.remove(), delay + 450)
 }
 
-function carrier(returning) {
-  const bird = svgElement('g', byId('flights'), returning ? 'rt-flier res' : 'rt-flier req')
+function carrier() {
+  const bird = svgElement('g', byId('flights'), 'rt-flier')
   const shape = byId('flier').cloneNode(true)
   shape.removeAttribute('id')
   bird.append(shape)
@@ -137,6 +172,8 @@ function layout() {
       geometry = connect(center.right, center.centerY, rect.left, rect.centerY)
     }
     drawWire(key, geometry, node.style.getPropertyValue('--agent'), node.classList.contains('busy'))
+    const inset = Math.min(34, (rect.right - rect.left) / 2)
+    paths.get(key).perch = { x: rect.left + inset, y: rect.top - 6.4, span: rect.right - rect.left - 2 * inset }
   }
   for (const [key, path] of paths) {
     if (present.has(key)) continue
@@ -151,6 +188,21 @@ function layout() {
   schedule()
 }
 
+function choosePerch(path) {
+  const { span } = path.perch
+  let rightmost = -1
+  for (const other of trips.values()) {
+    if (other.landingRatio == null || paths.get(targetKey(other.target)) !== path) continue
+    rightmost = Math.max(rightmost, other.landingRatio * path.perch.span)
+  }
+  if (rightmost < 0) return 0
+  const width = 31
+  const minimum = width * .3
+  const available = Math.min(width * 2, span - rightmost)
+  if (available < minimum) return Math.random() * span
+  return rightmost + minimum + Math.random() * (available - minimum)
+}
+
 function position(trip, fraction) {
   const incoming = paths.get(trip.source)
   const outgoing = paths.get(targetKey(trip.target))
@@ -160,7 +212,7 @@ function position(trip, fraction) {
     case 'routing': case 'fromHub': legs = [incoming]; break
     case 'waiting': legs = trip.index < 0 ? [incoming] : [outgoing]; break
     case 'forward': legs = [hubArc, outgoing]; break
-    case 'retry': case 'held': legs = [outgoing]; break
+    case 'retry': case 'held': case 'landing': case 'pickup': legs = [outgoing]; break
     default: legs = [incoming, hubArc, outgoing]
   }
   if (legs.some(path => !path?.distance)) return
@@ -178,12 +230,33 @@ function position(trip, fraction) {
   const fromGate = ['out', 'routing', 'enter'].includes(trip.phase)
   const toGate = ['exit', 'back', 'fromHub'].includes(trip.phase)
   const start = fromGate ? 0 : edge
-  const distance = start + fraction * (length - start - (toGate ? 0 : edge))
+  const resting = ['landing', 'held', 'pickup'].includes(trip.phase)
+  const distance = resting ? length - edge : start + fraction * (length - start - (toGate ? 0 : edge))
   const point = pointAt(distance)
+  if (trip.ballOffset && (resting || ['out', 'forward', 'back', 'retry'].includes(trip.phase))) {
+    const remaining = returning ? distance : length - distance
+    point.y += trip.ballOffset * Math.max(0, 1 - remaining / 80)
+  }
   trip.dot.setAttribute('cx', point.x)
   trip.dot.setAttribute('cy', point.y)
   trip.dot.removeAttribute('visibility')
   if (!airborne.has(trip.bird)) return
+  if (resting) {
+    const progress = trip.phase === 'pickup' ? 1 - fraction : fraction
+    const rise = Math.sin(Math.PI * progress)
+    const perch = outgoing.perch
+    const startX = point.x + (trip.phase === 'pickup' ? 22 : -22)
+    if (trip.landingRatio == null && perch.span > 0) {
+      trip.landingRatio = choosePerch(outgoing) / perch.span
+    }
+    const landingX = perch.x + (trip.landingRatio ?? 0) * perch.span
+    const centerX = startX + (landingX - startX) * progress
+    const centerY = point.y + (perch.y - point.y) * progress - 18 * rise
+    const facing = trip.phase !== 'pickup' && progress < .8 ? 1 : -1
+    trip.bird.removeAttribute('visibility')
+    trip.bird.setAttribute('transform', `translate(${centerX} ${centerY}) scale(${facing} 1) translate(22 0)`)
+    return
+  }
   const before = pointAt(distance - 3)
   const after = pointAt(distance + 3)
   const deltaX = after.x - before.x
@@ -210,6 +283,12 @@ function pickFlightSpeed() {
 
 function depart(trip, phase, duration) {
   const returning = isReturning(phase)
+  if (phase === 'out' || phase === 'forward') {
+    const key = targetKey(trip.target)
+    const concurrent = [...trips.values()].some(other => other !== trip && targetKey(other.target) === key)
+    trip.offsetTween = null
+    trip.ballOffset = perchEnabled && concurrent ? Math.random() * 32 - 16 : 0
+  }
   trip.phase = phase
   trip.start = performance.now()
   trip.duration = reducedMotion.matches ? 0 : duration / trip.speed
@@ -224,8 +303,16 @@ function depart(trip, phase, duration) {
     }
   }
   byId('flights').append(trip.dot)
-  trip.bird ??= carrier(returning)
+  trip.bird ??= carrier()
+  trip.bird.classList.remove('perched')
   trip.bird.style.setProperty('--agent', trip.dot.style.getPropertyValue('--agent'))
+}
+
+function hop(trip, phase) {
+  trip.phase = phase
+  trip.start = performance.now()
+  trip.duration = reducedMotion.matches ? 0 : 420
+  trip.bird.classList.remove('perched')
 }
 
 function advance(trip) {
@@ -241,11 +328,9 @@ function advance(trip) {
     depart(trip, 'fromHub', 620)
   } else if (trip.phase === 'held') {
     const attempt = route.attempts[trip.index]
-    if (next || (attempt?.done && attempt.failed && attempt.retry && !route.done)) {
-      depart(trip, 'retry', 620)
-    } else if (route.done || (attempt?.done && attempt.failed && !attempt.retry)) {
-      trip.failed = route.failed || attempt?.failed
-      depart(trip, 'back', trip.failed ? 1350 : 1400)
+    if (next || route.done || (attempt?.done && attempt.failed)) {
+      if (trip.bird) hop(trip, 'pickup')
+      else returnFromModel(trip)
     }
   }
 }
@@ -256,7 +341,19 @@ function removeTrip(trip) {
   trips.delete(trip.id)
 }
 
+function returnFromModel(trip) {
+  trip.landingRatio = undefined
+  const attempt = trip.route.attempts[trip.index]
+  if (trip.route.attempts[trip.index + 1] || (attempt?.retry && !trip.route.done)) {
+    depart(trip, 'retry', 620)
+  } else {
+    trip.failed = trip.route.failed || attempt?.failed
+    depart(trip, 'back', trip.failed ? 1350 : 1400)
+  }
+}
+
 function arrive(trip) {
+  if (trip.phase === 'pickup') return returnFromModel(trip)
   if (trip.phase === 'exit') {
     pulse(agentCards.get(trip.source)?.querySelector('.gate'), 'tick')
     if (trip.index >= 0) depart(trip, 'out', 1400)
@@ -268,7 +365,7 @@ function arrive(trip) {
     depart(trip, 'enter', 400)
     return
   }
-  if (trip.phase !== 'routing') {
+  if (trip.phase === 'enter' || trip.phase === 'retry') {
     liftOff(trip.bird)
     trip.bird = null
   }
@@ -280,10 +377,19 @@ function arrive(trip) {
   if (trip.phase === 'routing' || trip.phase === 'retry') {
     trip.phase = 'waiting'
     pulse(hub, 'tick')
-  } else {
+  } else if (trip.phase === 'landing') {
     trip.phase = 'held'
+    trip.flip = undefined
+    trip.bird.classList.add('perched')
+  } else {
     trip.dot.classList.add('held')
     byId('held').append(trip.dot)
+    if (perchEnabled) hop(trip, 'landing')
+    else {
+      liftOff(trip.bird)
+      trip.bird = null
+      trip.phase = 'held'
+    }
   }
   advance(trip)
 }
@@ -297,6 +403,13 @@ function animate(now) {
   if (!shown()) return
   let changed = false
   for (const trip of trips.values()) {
+    if (trip.offsetTween) {
+      const { start, from, to } = trip.offsetTween
+      const remaining = Math.max(0, Math.min(1, 1 - (now - start) / 200))
+      trip.ballOffset = to + (from - to) * remaining ** 3
+      if (!remaining) trip.offsetTween = null
+      if (!moving(trip)) position(trip, 1)
+    }
     if (!moving(trip)) continue
     const progress = trip.duration ? Math.min(1, Math.max(0, (now - trip.start) / trip.duration)) : 1
     position(trip, (1 - Math.cos(Math.PI * progress)) / 2)
@@ -316,7 +429,7 @@ function slowTick() {
 }
 
 function schedule() {
-  if (!frame && [...trips.values()].some(moving)) frame = requestAnimationFrame(animate)
+  if (!frame && [...trips.values()].some(trip => moving(trip) || trip.offsetTween)) frame = requestAnimationFrame(animate)
   if (!trips.size || reducedMotion.matches) {
     clearInterval(slowTimer)
     slowTimer = 0

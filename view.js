@@ -91,7 +91,9 @@ function highlightRoutes(card) {
     if (trip.bird) {
       trip.bird.classList.toggle('linked', match)
       const layer = byId(match ? 'foreground' : 'flights')
-      if (trip.bird.parentNode !== layer) layer.append(trip.bird)
+      if (trip.bird.parentNode !== layer && trip.bird.isConnected) {
+        layer.moveBefore?.(trip.bird, null)
+      }
     }
   }
   board.classList.toggle('highlighting', Boolean(card))
@@ -554,6 +556,23 @@ function render(online, changes = []) {
   }
 }
 
+const animationButton = byId('animationMode')
+let savingAnimation = false
+animationButton.addEventListener('click', async () => {
+  savingAnimation = true
+  animationButton.disabled = true
+  byId('animationError').hidden = true
+  try {
+    await saveSettings({ animation: perchEnabled ? 'classic' : 'perch' })
+    render(connected)
+  } catch {
+    byId('animationError').hidden = false
+  } finally {
+    savingAnimation = false
+    animationButton.disabled = false
+  }
+})
+
 byId('sessionRange').addEventListener('change', async event => {
   const select = event.target
   savingRange = true
@@ -574,6 +593,10 @@ byId('sessionRange').addEventListener('change', async event => {
 function mergeHistory(data) {
   if (!data.recent || data.revision <= historyRevision) return false
   historyRevision = data.revision
+  setPerching(data.animation !== 'classic')
+  animationButton.dataset.i18n = perchEnabled ? 'perchMode' : 'classicMode'
+  animationButton.textContent = labels[animationButton.dataset.i18n]
+  animationButton.disabled = savingAnimation
   historyAvailable = data.history
   rangeMinutes = data.minutes ?? 1440
   if (!savingRange) {

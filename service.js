@@ -95,6 +95,7 @@ function historySnapshot(instance) {
   return {
     history: instance.historyAvailable,
     minutes: instance.minutes,
+    animation: instance.animation,
     revision: ++instance.revision,
     hidden: [...hidden.keys()],
     order: instance.order,
@@ -272,6 +273,15 @@ async function serve(request, response, instance) {
       return
     }
     data = historySnapshot(instance)
+  } else if (request.method === 'POST' && url.searchParams.has('animation')) {
+    const animation = url.searchParams.get('animation')
+    if (!['perch', 'classic'].includes(animation)) {
+      response.writeHead(400).end()
+      return
+    }
+    savePreferences(instance.animationPath, animation)
+    instance.animation = animation
+    data = historySnapshot(instance)
   } else if (request.method === 'POST' && url.searchParams.has('minutes')) {
     const minutes = Number(url.searchParams.get('minutes'))
     if (!ranges.includes(minutes)) {
@@ -318,6 +328,8 @@ export default async function recentSources(input, options) {
     hiddenPath,
     orderPath,
     rangePath,
+    animationPath: join(folder, 'recent-sources-animation.json'),
+    animation: 'perch',
     minutes: readMinutes(rangePath),
     order: readOrder(orderPath),
     hidden: new Map(),
@@ -326,6 +338,11 @@ export default async function recentSources(input, options) {
     codex: { titles: new Map(), parents: new Map() },
     historyAvailable: false,
     revision: 0
+  }
+  try {
+    if (JSON.parse(readFileSync(instance.animationPath, 'utf8')) === 'classic') instance.animation = 'classic'
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('Magpie Flow: Could not read animation setting')
   }
   try { instance.hidden = readHidden(hiddenPath) } catch { console.warn('Magpie Flow: Could not read hidden sessions') }
   const server = createServer((request, response) => {
